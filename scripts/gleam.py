@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 import requests
 
-PULLPUSH_URL = "https://api.pullpush.io/reddit/search/submission/"
+ARCTIC_SHIFT_URL = "https://arctic-shift.photon-reddit.com/api/posts/search"
 
 STEAMGRIDDB_API_KEY = os.getenv("STEAMGRIDDB_API_KEY", "")
 IGDB_CLIENT_ID = os.getenv("IGDB_CLIENT_ID", "")
@@ -71,18 +71,146 @@ def extract_gleam_link(text: str) -> str:
     return match.group(0) if match else ""
 
 
-# ... keep get_steamgriddb_image(), get_igdb_token(), and get_igdb_image() unchanged ...
+def get_steamgriddb_image(game_title: str) -> str:
+    if not STEAMGRIDDB_API_KEY:
+        return ""
+
+    try:
+        headers = {
+            "Authorization": f"Bearer {STEAMGRIDDB_API_KEY}",
+            "User-Agent": "SubhoGleamTracker/1.0",
+        }
+
+        search_url = (
+            "https://www.steamgriddb.com/api/v2/search/autocomplete/"
+            + quote(game_title)
+        )
+
+        search_res = requests.get(search_url, headers=headers, timeout=20)
+        if search_res.status_code != 200:
+            return ""
+
+        games = search_res.json().get("data", [])
+        if not games:
+            return ""
+
+        best = games[0]
+
+        for game in games:
+            name = game.get("name", "").lower()
+            if game_title.lower() in name or name in game_title.lower():
+                best = game
+                break
+
+        game_id = best.get("id")
+        if not game_id:
+            return ""
+
+        endpoints = [
+            f"https://www.steamgriddb.com/api/v2/heroes/game/{game_id}",
+            f"https://www.steamgriddb.com/api/v2/grids/game/{game_id}?dimensions=920x430",
+            f"https://www.steamgriddb.com/api/v2/grids/game/{game_id}",
+        ]
+
+        for endpoint in endpoints:
+            r = requests.get(endpoint, headers=headers, timeout=20)
+            if r.status_code != 200:
+                continue
+
+            results = r.json().get("data", [])
+            if results:
+                return results[0].get("url", "")
+
+        return ""
+
+    except Exception:
+        return ""
+
+
+def get_igdb_token() -> str:
+    if not IGDB_CLIENT_ID or not IGDB_CLIENT_SECRET:
+        return ""
+
+    try:
+        url = "https://id.twitch.tv/oauth2/token"
+        params = {
+            "client_id": IGDB_CLIENT_ID,
+            "client_secret": IGDB_CLIENT_SECRET,
+            "grant_type": "client_credentials",
+        }
+
+        res = requests.post(url, params=params, timeout=20)
+        if res.status_code != 200:
+            return ""
+
+        return res.json().get("access_token", "")
+
+    except Exception:
+        return ""
+
+
+def get_igdb_image(game_title: str, token: str) -> str:
+    if not token:
+        return ""
+
+    try:
+        headers = {
+            "Client-ID": IGDB_CLIENT_ID,
+            "Authorization": f"Bearer {token}",
+        }
+
+        query = f'''
+            search "{game_title}";
+            fields name,cover.image_id,screenshots.image_id,artworks.image_id;
+            limit 5;
+        '''
+
+        res = requests.post(
+            "https://api.igdb.com/v4/games",
+            headers=headers,
+            data=query,
+            timeout=20,
+        )
+
+        if res.status_code != 200:
+            return ""
+
+        games = res.json()
+        if not games:
+            return ""
+
+        best = games[0]
+        image_id = ""
+
+        if best.get("artworks"):
+            image_id = best["artworks"][0].get("image_id", "")
+            if image_id:
+                return f"https://images.igdb.com/igdb/image/upload/t_screenshot_big/{image_id}.jpg"
+
+        if best.get("screenshots"):
+            image_id = best["screenshots"][0].get("image_id", "")
+            if image_id:
+                return f"https://images.igdb.com/igdb/image/upload/t_screenshot_big/{image_id}.jpg"
+
+        if best.get("cover"):
+            image_id = best["cover"].get("image_id", "")
+            if image_id:
+                return f"https://images.igdb.com/igdb/image/upload/t_cover_big/{image_id}.jpg"
+
+        return ""
+
+    except Exception:
+        return ""
 
 
 def fetch_submissions() -> list[dict]:
     params = {
         "subreddit": "FreeGameFindings",
-        "size": 100,
+        "limit": 100,
         "sort": "desc",
-        "sort_type": "created_utc",
     }
     try:
-        res = requests.get(PULLPUSH_URL, params=params, headers=HEADERS, timeout=30)
+        res = requests.get(ARCTIC_SHIFT_URL, params=params, headers=HEADERS, timeout=30)
         res.raise_for_status()
         return res.json().get("data", [])
     except Exception as e:
