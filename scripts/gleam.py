@@ -6,6 +6,7 @@ from html import unescape
 from urllib.parse import quote
 
 import requests
+import time
 
 ARCTIC_SHIFT_URL = "https://arctic-shift.photon-reddit.com/api/posts/search"
 
@@ -207,18 +208,24 @@ def fetch_submissions() -> list[dict]:
     params = {
         "subreddit": "FreeGameFindings",
         "limit": 100,
-        "sort": "created_utc",
+        "sort": "desc",
     }
-    try:
-        res = requests.get(ARCTIC_SHIFT_URL, params=params, headers=HEADERS, timeout=30)
-        if not res.ok:
-            print(f"Warning: {res.status_code} response body: {res.text[:300]}")
-            res.raise_for_status()
-        return res.json().get("data", [])
-    except Exception as e:
-        print(f"Warning: failed to fetch submissions: {e}")
-        return []
-
+    for attempt in range(3):
+        try:
+            res = requests.get(ARCTIC_SHIFT_URL, params=params, headers=HEADERS, timeout=30)
+            if res.status_code == 422:
+                print(f"Warning: Arctic Shift busy (422), retrying ({attempt + 1}/3)...")
+                time.sleep(3 * (attempt + 1))
+                continue
+            if not res.ok:
+                print(f"Warning: {res.status_code} response body: {res.text[:300]}")
+                res.raise_for_status()
+            return res.json().get("data", [])
+        except Exception as e:
+            print(f"Warning: failed to fetch submissions: {e}")
+            time.sleep(3 * (attempt + 1))
+    return []
+    
 igdb_token = get_igdb_token()
 posts = fetch_submissions()
 
