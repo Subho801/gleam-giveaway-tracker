@@ -207,16 +207,17 @@ def fetch_submissions() -> list[dict]:
     params = {
         "subreddit": "FreeGameFindings",
         "limit": 100,
-        "sort": "desc",
+        "sort": "created_utc",
     }
     try:
         res = requests.get(ARCTIC_SHIFT_URL, params=params, headers=HEADERS, timeout=30)
-        res.raise_for_status()
+        if not res.ok:
+            print(f"Warning: {res.status_code} response body: {res.text[:300]}")
+            res.raise_for_status()
         return res.json().get("data", [])
     except Exception as e:
         print(f"Warning: failed to fetch submissions: {e}")
         return []
-
 
 igdb_token = get_igdb_token()
 posts = fetch_submissions()
